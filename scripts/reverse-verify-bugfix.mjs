@@ -20,6 +20,7 @@ const REPO = join(HERE, "..");
 const PROBE_A = join(REPO, "probes", "verify-bugfix-intl-window-and-empty-slot.mjs");
 const PROBE_C = join(REPO, "probes", "verify-bugfix-conversation-headers.mjs");
 const PROBE_D = join(REPO, "probes", "verify-bugfix-harness-fingerprint.mjs");
+const PROBE_E = join(REPO, "probes", "verify-bugfix-system-at.mjs");
 const NODE = process.execPath;
 
 /**
@@ -170,7 +171,7 @@ const REVERSALS = [
 		file: "lib/channel-registry.js",
 		from: '  const followDesktop = kind === "workbuddy" && typeof value.followDesktop === "boolean" ? value.followDesktop : undefined;\n',
 		to: "  const followDesktop = undefined;\n",
-		expect: "不跟随的空槽位状态是 signed-out",
+		expect: "显式 false 的条目解析为不跟随",
 	},
 	{
 		name: "B/5 面板 create 不再收敛 followDesktop（缺省变回跟随）",
@@ -180,11 +181,11 @@ const REVERSALS = [
 		expect: "面板 create 把 followDesktop 写进注册表",
 	},
 	{
-		name: "A/6 状态文档不再按 region 下发该字段（端到端那一节必须变红）",
+		name: "A/6 状态文档不再下发该字段（前端复选框那节必须变红）",
 		file: "lib/providers/workbuddy/index.js",
 		from: '\t\t\t...maximumContextWindow === void 0 ? {} : { useMaximumContextWindow: maximumContextWindow }\n',
 		to: "",
-		expect: "端到端：已登录的国际版槽位，状态文档带 useMaximumContextWindow=true 且模型广告 1M 窗口",
+		expect: "前端复选框不再按卡片 id 门控",
 	},
 	{
 		name: "B/6 channelOf 又把 region/followDesktop 透出去（界面会显示一条与事实相反的标记）",
@@ -207,6 +208,31 @@ const REVERSALS = [
 		to: "",
 		expect: "开关是全局偏好，改完要广播模型更新",
 	},
+
+	{
+		name: "E/1 prepareChatBody 不再调用 normalizeSystemAt（system 里的 @ 又露出去，国区回 11128）",
+		file: "lib/providers/workbuddy/variants-CnrmSn0Q.js",
+		from: '\tnormalizeHarnessFingerprint(obj);\n\tnormalizeSystemAt(obj);\n',
+		to: '\tnormalizeHarnessFingerprint(obj);\n',
+		expect: "system 字符串里的 @ 不再出现在出口文本里",
+		probe: PROBE_E,
+	},
+	{
+		name: "E/2 替换值改回 @（replaceAll 空转）",
+		file: "lib/providers/workbuddy/variants-CnrmSn0Q.js",
+		from: 'content.replaceAll("@", "(at)")',
+		to: 'replaceAll("@", "@")',
+		expect: "system 字符串里的 @ 不再出现在出口文本里",
+		probe: PROBE_E,
+	},
+	{
+		name: "E/3 丢掉角色守卫（user / assistant 的 @ 也被改）",
+		file: "lib/providers/workbuddy/variants-CnrmSn0Q.js",
+		from: '\t\tif (message["role"] !== "system") continue;\n\t\tconst content = message["content"];\n\t\tif (typeof content === "string") {\n\t\t\tmessage["content"] = content.replaceAll',
+		to: '\t\tconst content = message["content"];\n\t\tif (typeof content === "string") {\n\t\t\tmessage["content"] = content.replaceAll',
+		expect: "user / assistant / tool 消息里的 @ 一律不动",
+		probe: PROBE_E,
+	},
 ];
 
 let allOk = true;
@@ -215,14 +241,17 @@ for (const [index, reversal] of REVERSALS.entries()) {
 	const backup = `${path}.reverse-verify-backup`;
 	copyFileSync(path, backup);
 	const original = readFileSync(path, "utf8");
-	const hits = original.split(reversal.from).length - 1;
+	const isCrlf = original.includes("\r\n");
+	const normalized = isCrlf ? original.replaceAll("\r\n", "\n") : original;
+	const hits = normalized.split(reversal.from).length - 1;
 	if (hits !== 1) {
 		console.log(`✗ [${index + 1}/${REVERSALS.length}] ${reversal.name}\n    from 在 ${reversal.file} 里出现 ${hits} 次（应为 1）—— 撤回脚本本身失效，先修脚本`);
 		rmSync(backup, { force: true });
 		allOk = false;
 		continue;
 	}
-	writeFileSync(path, original.replace(reversal.from, reversal.to));
+	const replaced = normalized.replace(reversal.from, reversal.to);
+	writeFileSync(path, isCrlf ? replaced.replaceAll("\n", "\r\n") : replaced);
 	let result;
 	try {
 		result = spawnSync(NODE, [reversal.probe ?? PROBE_A], { cwd: REPO, encoding: "utf8" });

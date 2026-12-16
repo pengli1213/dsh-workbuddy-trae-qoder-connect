@@ -2,6 +2,16 @@
 
 修 bug 是欠账还清，不算卖点，所以单独记在这里。每条都能在 git log 里对上。
 
+## 2026-12
+
+- **国区 WorkBuddy 渠道中心正常、但调用模型一律 400 / 11128**（用户报）：`Illegal API invocation from an unapproved channel`。
+  - 真机实测定位（2026-12-16，国区 www.codebuddy.cn，插件真实客户端打真实上游）：不是 harness 身份句，是 **system 提示里的 `@` 文件引用说明**。DSH 系统提示这一段
+    `Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; ...`
+    会命中上游渠道校验；**单独第一句不触发、单独第二句也不触发，两句凑在一起才触发**（前缀二分实测：8175 字符 OK、8176 字符起 FAIL）。把 `@` 换成 `(at)` 后 8/8 稳定 200。
+  - 只查 system 角色：user / assistant / tool 里带 `@` 实测都 200；developer 先被改写成 system 后再清洗。
+  - 修法：`prepareChatBody` 加第四类清洗 `normalizeSystemAt`，只对 system 消息（字符串与 array-of-parts 两种形状）把 `@` 换成 `(at)`，其余正文一字不动。
+  - 新增 `probes/verify-bugfix-system-at.mjs`（11 项）；反向验证新增 3 处撤回（E/1–E/3），现共 26 处；顺手修了 `reverse-verify-bugfix.mjs` 的行尾敏感（Windows 工作区 CRLF 时多行匹配会 0 命中）。
+
 ## 2026-10
 
 - **重写上一版对「11128 渠道校验」的修复 —— 上一版是错的，且探针把我骗过去了**（2026-10-21 当天两次用户报告）：

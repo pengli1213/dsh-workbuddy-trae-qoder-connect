@@ -52,7 +52,7 @@ const ok = (label, fn) => chain.push({ label, fn });
 const eq = (a, b, what) => {
 	if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`);
 };
-const read = (rel) => readFileSync(join(REPO, rel), "utf8");
+const read = (rel) => readFileSync(join(REPO, rel), "utf8").replaceAll("\r\n", "\n");
 
 // —— 桩宿主依赖，加载真实变体模块（与 verify-workbuddy-intl.mjs 同一套）——
 const stubDir = join(HERE, ".bugfix-stubs");
